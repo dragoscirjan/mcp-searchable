@@ -22,6 +22,12 @@
 | `OLLAMA_URL`   | `http://localhost:11434` | Base URL of Ollama instance. |
 | `OLLAMA_MODEL` | `llama3`                 | Model used by `web_ask`.     |
 
+## Web fetch fallback
+
+| Variable             | Default | Description                                                                                                         |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| `WEB_FETCH_FALLBACK` | `true`  | Set to `false` to disable cache fallback (Jina AI Reader, Wayback Machine) when `web_fetch` fails direct retrieval. |
+
 ## Recommended setup
 
 ```bash
