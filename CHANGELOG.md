@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.1.0 (2026-07-09)
+
+### Features
+
+* fall back to Jina AI Reader and Wayback Machine when direct web_fetch fails ([#16](https://github.com/dragoscirjan/mcp-searchable/issues/16)) ([d9542f2](https://github.com/dragoscirjan/mcp-searchable/commit/d9542f2c05488cb4304d549c2ca13b57c06197b1))
+
+### Bug Fixes
+
+* resolve tooling regressions from dependabot bumps (jscpd v5, vitest 4.1) ([933e862](https://github.com/dragoscirjan/mcp-searchable/commit/933e862757f3106612e1dd35e00bce99d9816671)), closes [#15](https://github.com/dragoscirjan/mcp-searchable/issues/15) [#15](https://github.com/dragoscirjan/mcp-searchable/issues/15) [#14](https://github.com/dragoscirjan/mcp-searchable/issues/14) [#15](https://github.com/dragoscirjan/mcp-searchable/issues/15)
+
 ## 1.0.4 (2026-05-16)
 
 ### Bug Fixes

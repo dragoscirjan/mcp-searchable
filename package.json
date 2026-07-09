@@ -44,7 +44,10 @@
       "default": "./dist/index.js"
     }
   },
-  "files": [".npx-install", "dist"],
+  "files": [
+    ".npx-install",
+    "dist"
+  ],
   "homepage": "https://github.com/dragoscirjan/mcp-searchable#readme",
   "keywords": [
     "bootstrap",
@@ -90,7 +93,7 @@
   },
   "sideEffects": false,
   "type": "module",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@mozilla/readability": "^0.6.0",
