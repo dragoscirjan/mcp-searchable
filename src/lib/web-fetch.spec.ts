@@ -67,13 +67,88 @@ describe('WebFetcher', () => {
       data: '{"json": true}',
       headers: { 'content-type': 'application/json' },
     });
+    // Fallback tiers also fail for this URL.
+    vi.mocked(axios.get).mockRejectedValueOnce(new Error('jina unavailable'));
+    vi.mocked(axios.get).mockRejectedValueOnce(new Error('wayback unavailable'));
 
-    await expect(fetcher.fetch('https://example.com/api/data')).rejects.toThrow('Unsupported content type');
+    await expect(fetcher.fetch('https://example.com/api/data')).rejects.toThrow(/Unsupported content type/);
   });
 
-  it('should handle API errors gracefully', async () => {
+  it('should handle API errors gracefully when all sources fail', async () => {
     vi.mocked(axios.get).mockRejectedValueOnce(new Error('Network error'));
+    vi.mocked(axios.get).mockRejectedValueOnce(new Error('jina unavailable'));
+    vi.mocked(axios.get).mockRejectedValueOnce(new Error('wayback unavailable'));
 
-    await expect(fetcher.fetch('https://example.com/')).rejects.toThrow('Failed to fetch web page: Network error');
+    await expect(fetcher.fetch('https://example.com/')).rejects.toThrow(
+      'Failed to fetch web page: direct: Network error; jina: jina unavailable; wayback: wayback unavailable',
+    );
+  });
+
+  it('should fall back to Jina AI Reader when the direct fetch fails', async () => {
+    vi.mocked(axios.get).mockRejectedValueOnce(new Error('blocked by site'));
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: 'Title: Jina Article\nURL Source: https://example.com/blocked\n\nMarkdown Content:\nHello from Jina.',
+    });
+
+    const result = await fetcher.fetch('https://example.com/blocked');
+
+    expect(result.source).toBe('jina');
+    expect(result.title).toBe('Jina Article');
+    expect(result.content).toBe('Hello from Jina.');
+    expect(axios.get).toHaveBeenNthCalledWith(2, 'https://r.jina.ai/https://example.com/blocked', expect.any(Object));
+  });
+
+  it('should fall back to Wayback Machine when direct and Jina both fail', async () => {
+    const archivedHtml = `
+      <!DOCTYPE html>
+      <html>
+        <head><title>Archived Page</title></head>
+        <body>
+          <article>
+            <p>This content survived only in the archive and has enough words to satisfy Readability's heuristics for article detection.</p>
+            <p>A second paragraph adds more text so the extraction algorithm considers this a real article.</p>
+          </article>
+        </body>
+      </html>
+    `;
+
+    vi.mocked(axios.get).mockRejectedValueOnce(new Error('page removed'));
+    vi.mocked(axios.get).mockRejectedValueOnce(new Error('jina unavailable'));
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: {
+        archived_snapshots: {
+          closest: { url: 'https://web.archive.org/web/20200101000000/https://example.com/gone', available: true },
+        },
+      },
+    });
+    vi.mocked(axios.get).mockResolvedValueOnce({
+      data: archivedHtml,
+      headers: { 'content-type': 'text/html' },
+    });
+
+    const result = await fetcher.fetch('https://example.com/gone');
+
+    expect(result.source).toBe('wayback');
+    expect(result.title).toBe('Archived Page');
+    expect(result.content).toContain('survived only in the archive');
+    expect(axios.get).toHaveBeenNthCalledWith(
+      4,
+      'https://web.archive.org/web/20200101000000/https://example.com/gone',
+      expect.any(Object),
+    );
+  });
+
+  it('should not attempt fallback sources when WEB_FETCH_FALLBACK=false', async () => {
+    process.env.WEB_FETCH_FALLBACK = 'false';
+    try {
+      vi.mocked(axios.get).mockRejectedValueOnce(new Error('Network error'));
+
+      await expect(fetcher.fetch('https://example.com/')).rejects.toThrow(
+        'Failed to fetch web page: direct: Network error',
+      );
+      expect(axios.get).toHaveBeenCalledTimes(1);
+    } finally {
+      delete process.env.WEB_FETCH_FALLBACK;
+    }
   });
 });
