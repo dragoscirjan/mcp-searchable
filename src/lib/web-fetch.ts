@@ -17,12 +17,26 @@ const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36';
 
 const FETCH_TIMEOUT_MS = 10000;
+/** Upper bound on total time spent across direct + fallback attempts combined. */
+const OVERALL_DEADLINE_MS = 20000;
+/** Reject responses larger than this to avoid unbounded buffering/memory pressure. */
+const MAX_RESPONSE_BYTES = 10 * 1024 * 1024;
 const JINA_READER_BASE_URL = 'https://r.jina.ai/';
 const WAYBACK_AVAILABILITY_URL = 'https://archive.org/wayback/available';
 
 /** Fallback is on by default; opt out with WEB_FETCH_FALLBACK=false. */
 function isFallbackEnabled(): boolean {
   return process.env.WEB_FETCH_FALLBACK !== 'false';
+}
+
+/** Redacts the query string so sensitive params (tokens/keys) never reach logs. */
+function safeLogUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.search ? `${parsed.origin}${parsed.pathname}?<redacted>` : url;
+  } catch {
+    return url;
+  }
 }
 
 export class WebFetcher {
@@ -45,33 +59,41 @@ export class WebFetcher {
    */
   async fetch(url: string): Promise<WebFetchResult> {
     const errors: string[] = [];
+    const deadline = Date.now() + OVERALL_DEADLINE_MS;
+    const fail = (): never => {
+      throw new Error(`Failed to fetch web page: ${errors.join('; ')}`);
+    };
 
     try {
       return await this.fetchDirect(url);
     } catch (error) {
       errors.push(`direct: ${errorMessage(error)}`);
-      console.error(`Direct fetch failed for ${url}:`, errorMessage(error));
+      console.error(`Direct fetch failed for ${safeLogUrl(url)}:`, errorMessage(error));
     }
 
-    if (!isFallbackEnabled()) {
-      throw new Error(`Failed to fetch web page: ${errors.join('; ')}`);
+    if (!isFallbackEnabled() || Date.now() > deadline) {
+      return fail();
     }
 
     try {
       return await this.fetchViaJina(url);
     } catch (error) {
       errors.push(`jina: ${errorMessage(error)}`);
-      console.error(`Jina AI Reader fallback failed for ${url}:`, errorMessage(error));
+      console.error(`Jina AI Reader fallback failed for ${safeLogUrl(url)}:`, errorMessage(error));
+    }
+
+    if (Date.now() > deadline) {
+      return fail();
     }
 
     try {
       return await this.fetchViaWayback(url);
     } catch (error) {
       errors.push(`wayback: ${errorMessage(error)}`);
-      console.error(`Wayback Machine fallback failed for ${url}:`, errorMessage(error));
+      console.error(`Wayback Machine fallback failed for ${safeLogUrl(url)}:`, errorMessage(error));
     }
 
-    throw new Error(`Failed to fetch web page: ${errors.join('; ')}`);
+    return fail();
   }
 
   private async fetchDirect(url: string): Promise<WebFetchResult> {
@@ -81,6 +103,8 @@ export class WebFetcher {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
       },
       timeout: FETCH_TIMEOUT_MS,
+      maxContentLength: MAX_RESPONSE_BYTES,
+      maxBodyLength: MAX_RESPONSE_BYTES,
     });
 
     const contentType = response.headers['content-type']?.toString() || '';
@@ -96,6 +120,8 @@ export class WebFetcher {
     const response = await axios.get(`${JINA_READER_BASE_URL}${url}`, {
       headers: { Accept: 'text/plain' },
       timeout: FETCH_TIMEOUT_MS,
+      maxContentLength: MAX_RESPONSE_BYTES,
+      maxBodyLength: MAX_RESPONSE_BYTES,
     });
 
     const text = typeof response.data === 'string' ? response.data : '';
@@ -121,9 +147,12 @@ export class WebFetcher {
     const availability = await axios.get(WAYBACK_AVAILABILITY_URL, {
       params: { url },
       timeout: FETCH_TIMEOUT_MS,
+      maxContentLength: MAX_RESPONSE_BYTES,
+      maxBodyLength: MAX_RESPONSE_BYTES,
     });
 
-    const snapshotUrl: string | undefined = availability.data?.archived_snapshots?.closest?.url;
+    const closest = availability.data?.archived_snapshots?.closest;
+    const snapshotUrl: string | undefined = closest?.available ? closest.url : undefined;
     if (!snapshotUrl) {
       throw new Error('No archived snapshot available on Wayback Machine');
     }
@@ -131,6 +160,8 @@ export class WebFetcher {
     const response = await axios.get(snapshotUrl, {
       headers: { 'User-Agent': USER_AGENT },
       timeout: FETCH_TIMEOUT_MS,
+      maxContentLength: MAX_RESPONSE_BYTES,
+      maxBodyLength: MAX_RESPONSE_BYTES,
     });
 
     return { ...this.extractFromHtml(response.data, url), source: 'wayback' };

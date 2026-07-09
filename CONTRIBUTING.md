@@ -213,7 +213,7 @@ We use several tools to maintain code quality:
 
 Every commit is validated with [Husky](https://typicode.github.io/husky/) + [lint-staged](https://github.com/okonet/lint-staged):
 
-- **Pre-commit**: Automatically formats and lints staged files
+- **Pre-commit**: Formats and lints staged files, then runs `duplicate-check`, `license-check`, and `npm audit`
 - **Pre-push**: Runs full test suite
 
 Configure hooks in:
